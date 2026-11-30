@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/bbmumford/billing/compare/v0.2.0...v0.3.0) (2026-11-30)
+
+
+### Features
+
+* a provider subscription the service refuses to record is cancelled at once and refunded, a sweep undoes any the store holds no row for, and ApplyDiscount answers the amounts of the provider's invoice preview ([b5aab36](https://github.com/bbmumford/billing/commit/b5aab365036b9e9826762814b7f9d50bfde985a5))
+
 ## [0.2.0](https://github.com/bbmumford/billing/compare/v0.1.0...v0.2.0) (2026-11-28)
 
 
