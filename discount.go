@@ -125,16 +125,22 @@ func ComputeDiscountAmountCents(d *Discount, subtotalCents int64) int64 {
 func customerWideRef(customerID string) string { return "customer:" + customerID }
 
 // ApplyDiscountResult reports the outcome of an apply. AlreadyApplied is true when
-// the application was already recorded. ApplyDiscount leaves both amount fields
-// zero: the provider takes the discount off the invoice it raises, and no input
-// carries the subtotal ComputeDiscountAmountCents would need. The billing host
-// copies them onto its answer.
-// TODO: fill the amounts from ComputeDiscountAmountCents once an input carries
-// the subtotal, or drop them with the contract's fields.
+// the application was already recorded. On a fresh apply the two amounts are the
+// provider's own numbers, read from its preview of the next invoice once the
+// coupon is attached (InvoicePreviewer): AppliedAmountCents is what this
+// discount takes off that invoice and NewSubtotalCents the invoice's subtotal
+// after every discount it carries, before tax, and Previewed says they were
+// read. They stay zero, with Previewed false, on a replay, for a provider
+// without InvoicePreviewer, when the preview fails, and when an amount does not
+// fit the int32 the contract carries: the provider applies the coupon to the
+// invoice it raises whatever is answered here, so a failed read of the amounts
+// does not fail an apply that took. The billing host copies the two amounts onto
+// its answer.
 type ApplyDiscountResult struct {
 	AlreadyApplied     bool
 	AppliedAmountCents int32
 	NewSubtotalCents   int32
+	Previewed          bool
 }
 
 // ApplyDiscount validates the discount, read from the platform-wide catalog
@@ -154,7 +160,8 @@ type ApplyDiscountResult struct {
 // handed the key derived from the partition and the caller's key
 // (providerIdempotencyKey), as Charge and Subscribe hand it theirs, so two
 // partitions' applications under one key never meet at the provider's one
-// account. Fails closed when no DiscountApplier is wired.
+// account. Fails closed when no DiscountApplier is wired. A fresh apply answers
+// the amounts of the provider's invoice preview (ApplyDiscountResult).
 // TODO: a release that fails after a refused attach keeps the use and the
 // pair, so a retry answers AlreadyApplied with no coupon at the provider.
 func (s *Service) ApplyDiscount(ctx context.Context, partition, customerID, subscriptionRef, discountID, idempotencyKey string) (ApplyDiscountResult, error) {
@@ -220,5 +227,26 @@ func (s *Service) ApplyDiscount(ctx context.Context, partition, customerID, subs
 	}); err != nil {
 		return ApplyDiscountResult{}, errors.Join(err, s.store.ReleaseAppliedDiscount(ctx, partition, applied, discountID))
 	}
-	return ApplyDiscountResult{}, nil
+	return s.previewDiscount(ctx, cust.ProviderRef, subscriptionRef, discountID), nil
+}
+
+// previewDiscount answers a fresh apply's result with the amounts the provider's
+// preview of the next invoice states for the coupon discountID (discountAmounts):
+// the subscription's invoice when subscriptionRef names one, else the customer's
+// next invoice, the one a customer-wide coupon reaches first. ApplyDiscount calls
+// it once the coupon is attached, so the preview prices the coupon in.
+func (s *Service) previewDiscount(ctx context.Context, customerRef, subscriptionRef, discountID string) ApplyDiscountResult {
+	pv, ok := s.provider.(InvoicePreviewer)
+	if !ok {
+		return ApplyDiscountResult{}
+	}
+	p, err := pv.PreviewInvoice(ctx, InvoicePreviewInput{CustomerRef: customerRef, SubscriptionRef: subscriptionRef})
+	if err != nil {
+		return ApplyDiscountResult{}
+	}
+	applied, after, ok := discountAmounts(p, discountID)
+	if !ok {
+		return ApplyDiscountResult{}
+	}
+	return ApplyDiscountResult{AppliedAmountCents: applied, NewSubtotalCents: after, Previewed: true}
 }

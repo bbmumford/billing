@@ -297,7 +297,9 @@ var ErrPriceRefMismatch = errors.New("billing: the provider price is not the cat
 // each of its items': a priceID the catalog does not hold answers the store's ErrNotFound, a
 // catalog price with no provider price ErrNoProviderPrice, and a priceRef other than the catalog
 // price's ErrPriceRefMismatch, so the provider is never asked for a price the catalog does not
-// sell. An empty priceRef asks for the catalog price's own.
+// sell. An empty priceRef asks for the catalog price's own. A provider answer with a status outside
+// ValidSubscriptionStatus is refused after the provider created the subscription, so that subscription is
+// cancelled at the provider and its payments refunded (refuseCreated) before the refusal is answered.
 func (s *Service) Subscribe(ctx context.Context, partition, customerID, customerRef, priceID, priceRef string, quantity int64, billingProfileID, idempotencyKey string) (*Subscription, error) {
 	price, err := s.store.GetPrice(ctx, CatalogPartition, priceID)
 	if err != nil {
@@ -314,10 +316,8 @@ func (s *Service) Subscribe(ctx context.Context, partition, customerID, customer
 	if err != nil {
 		return nil, err
 	}
-	// TODO: a status outside the allowed set is refused after the provider created the subscription,
-	// so the provider holds a subscription this store has no row for.
 	if res.Status != "" && !ValidSubscriptionStatus(res.Status) {
-		return nil, ErrInvalidSubscriptionStatus
+		return nil, s.refuseCreated(ctx, partition, customerID, res.ProviderRef, ErrInvalidSubscriptionStatus)
 	}
 	if stored, err := s.storedSubscription(ctx, partition, customerID, res.ProviderRef); err != nil || stored != nil {
 		return stored, err

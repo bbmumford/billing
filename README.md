@@ -33,7 +33,9 @@ row, clientSecret, err := svc.Charge(ctx, billing.ChargeRequest{
 })
 ```
 
-A `PaymentProvider` creates customers, payment intents and subscriptions and cancels subscriptions. Payment methods, multi-item subscriptions, subscription updates and discounts are separate optional interfaces (`PaymentMethodProvider`, `SubscriptionItemsCreator`, `SubscriptionUpdater`, `DiscountApplier`) a provider implements when it supports them.
+A `PaymentProvider` creates customers, payment intents and subscriptions and cancels subscriptions. Payment methods, multi-item subscriptions, subscription updates, discounts, invoice previews, subscription refunds and subscription listing are separate optional interfaces (`PaymentMethodProvider`, `SubscriptionItemsCreator`, `SubscriptionUpdater`, `DiscountApplier`, `InvoicePreviewer`, `SubscriptionRefunder`, `SubscriptionLister`) a provider implements when it supports them.
+
+A subscription the provider creates and the service then refuses to store (a status outside the allowed set, or items the catalog cannot name) is cancelled at the provider at once and its payments refunded. `Service.SweepOrphanSubscriptions` does the same for any provider subscription of a billing customer that the store holds no row for; the host runs it on a timer.
 
 ## Dependencies
 

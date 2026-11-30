@@ -34,14 +34,15 @@ type SubscriptionItemsCreator interface {
 // first item as the row's price and quantity; a provider answering no item list
 // confirms the items it is asked, which are then the rows. A provider refusal,
 // a status outside ValidSubscriptionStatus, or an answer naming a price the
-// request did not ask for writes nothing. idempotencyKey is the caller's key for
+// request did not ask for writes nothing; the last two come after the provider
+// created the subscription, so that subscription is cancelled at the provider
+// and its payments refunded (refuseCreated) before the refusal is answered.
+// idempotencyKey is the caller's key for
 // the create, handled as Subscribe handles it: the provider is handed the key
 // derived from it and the partition, and a retry the provider answers with the
 // subscription the first call made is answered the row and items the first call
 // stored. Its caller is the billing host's CreateSubscription handler, with every
 // item its request names.
-// TODO: an answer refused after the provider created the subscription leaves
-// that provider subscription with no local row.
 func (s *Service) SubscribeItems(ctx context.Context, partition, customerID, customerRef string, items []SubscriptionItem, billingProfileID, idempotencyKey string) (*Subscription, []SubscriptionItem, error) {
 	if len(items) == 0 {
 		return nil, nil, ErrNoSubscriptionItems
@@ -65,10 +66,8 @@ func (s *Service) SubscribeItems(ctx context.Context, partition, customerID, cus
 	if err != nil {
 		return nil, nil, err
 	}
-	// TODO: a status outside the allowed set is refused after the provider created the subscription,
-	// so the provider holds a subscription this store has no row for.
 	if res.Status != "" && !ValidSubscriptionStatus(res.Status) {
-		return nil, nil, ErrInvalidSubscriptionStatus
+		return nil, nil, s.refuseCreated(ctx, partition, customerID, res.ProviderRef, ErrInvalidSubscriptionStatus)
 	}
 	row, err := s.storedSubscription(ctx, partition, customerID, res.ProviderRef)
 	if err != nil {
@@ -87,7 +86,7 @@ func (s *Service) SubscribeItems(ctx context.Context, partition, customerID, cus
 		for _, it := range res.Items {
 			priceID, ok := byRef[it.PriceRef]
 			if !ok {
-				return nil, nil, ErrProviderItemsUnresolved
+				return nil, nil, s.refuseCreated(ctx, partition, customerID, res.ProviderRef, ErrProviderItemsUnresolved)
 			}
 			stored = append(stored, SubscriptionItem{PriceID: priceID, Quantity: it.Quantity})
 		}
