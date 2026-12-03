@@ -145,9 +145,9 @@ func TestCredit_BalanceExcludesExpired(t *testing.T) {
 }
 
 // TestCustomer_EmptyPartitionReachesNothing pins the partition boundary on billing
-// records. An empty partition used to drop the partition predicate across
-// twenty-nine store queries, so a caller that left the field unset read and
-// mutated another partition's customers, subscriptions, credits and usage.
+// records. A store query that drops the partition predicate for an empty
+// partition lets a caller that left the field unset read and mutate another
+// partition's customers, subscriptions, credits and usage.
 //
 // It compares three outcomes rather than checking each call against what that call
 // expected: the owning partition reads its customer, a wrong one and an empty one
